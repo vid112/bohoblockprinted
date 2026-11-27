@@ -12,6 +12,10 @@ export function usdToInr(amount: number) {
   return Math.round(amount * USD_TO_INR_RATE * 100) / 100;
 }
 
+export function paypalUsdAmount(amount: number, currency: CurrencyCode) {
+  return (currency === "INR" ? inrToUsd(amount) : amount).toFixed(2);
+}
+
 type PriceBearingProduct = {
   price: number;
   compareAtPrice?: number;

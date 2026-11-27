@@ -36,6 +36,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "You cannot access this order." }, { status: 403 });
     }
 
+    if (order.paymentMethod !== "razorpay") {
+      return NextResponse.json({ error: "This order does not use Razorpay." }, { status: 400 });
+    }
+
     if (order.paymentStatus === "paid") {
       return NextResponse.json({ error: "Order already paid" }, { status: 400 });
     }

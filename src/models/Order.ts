@@ -40,6 +40,8 @@ export interface IOrder extends Document {
   paymentMethod: string;
   paymentStatus: "pending" | "paid" | "failed" | "refunded";
   paymentId?: string;
+  paypalOrderId?: string;
+  paypalAmount?: string;
   trackingNumber?: string;
   notes?: string;
   createdAt: Date;
@@ -100,6 +102,8 @@ const OrderSchema = new Schema<IOrder>(
       default: "pending",
     },
     paymentId: { type: String },
+    paypalOrderId: { type: String },
+    paypalAmount: { type: String },
     trackingNumber: { type: String },
     notes: { type: String },
   },
@@ -107,6 +111,7 @@ const OrderSchema = new Schema<IOrder>(
 );
 
 OrderSchema.index({ user: 1, createdAt: -1 });
+OrderSchema.index({ paypalOrderId: 1 }, { unique: true, sparse: true });
 
 export const Order: Model<IOrder> =
   mongoose.models.Order || mongoose.model<IOrder>("Order", OrderSchema);

@@ -22,6 +22,10 @@ export async function GET() {
     const sevenDaysAgo = new Date(now);
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
     sevenDaysAgo.setHours(0, 0, 0, 0);
+    const fulfillableOrders = {
+      status: { $ne: "cancelled" },
+      $or: [{ paymentMethod: { $ne: "paypal" } }, { paymentStatus: "paid" }],
+    };
 
     const [
       totalOrders,
@@ -43,7 +47,7 @@ export async function GET() {
       Product.countDocuments({ isActive: true }),
       User.countDocuments({ role: "customer" }),
       Order.aggregate([
-        { $match: { paymentStatus: { $in: ["paid", "pending"] }, status: { $ne: "cancelled" } } },
+        { $match: { ...fulfillableOrders, paymentStatus: { $in: ["paid", "pending"] } } },
         { $group: { _id: null, total: { $sum: "$total" } } },
       ]),
       Order.find()
@@ -54,9 +58,9 @@ export async function GET() {
       Order.aggregate([
         {
           $match: {
+            ...fulfillableOrders,
             createdAt: { $gte: startOfMonth },
             paymentStatus: { $in: ["paid", "pending"] },
-            status: { $ne: "cancelled" },
           },
         },
         { $group: { _id: null, total: { $sum: "$total" } } },
@@ -64,8 +68,8 @@ export async function GET() {
       Order.aggregate([
         {
           $match: {
+            ...fulfillableOrders,
             createdAt: { $gte: sevenDaysAgo },
-            status: { $ne: "cancelled" },
           },
         },
         {
@@ -78,7 +82,7 @@ export async function GET() {
         { $sort: { _id: 1 } },
       ]),
       Order.aggregate([
-        { $match: { status: { $ne: "cancelled" } } },
+        { $match: fulfillableOrders },
         { $unwind: "$items" },
         {
           $group: {

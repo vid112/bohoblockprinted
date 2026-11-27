@@ -12,6 +12,7 @@ import { formatPrice } from "@/lib/utils";
 import { useCartStore } from "@/store/cartStore";
 import { CheckCircle } from "lucide-react";
 import { openRazorpayCheckout } from "@/lib/razorpay-client";
+import { paypalUsdAmount } from "@/lib/public-pricing";
 
 export default function CheckoutPage() {
   const { data: session, status: sessionStatus } = useSession();
@@ -30,6 +31,7 @@ export default function CheckoutPage() {
   const [discount, setDiscount] = useState(0);
   const [couponError, setCouponError] = useState("");
   const [paymentError, setPaymentError] = useState("");
+  const [paypalEnabled, setPaypalEnabled] = useState(false);
 
   const [form, setForm] = useState({
     fullName: session?.user?.name || "",
@@ -48,6 +50,18 @@ export default function CheckoutPage() {
       ? Math.round((subtotal - discount) * 0.05 * 100) / 100
       : Math.round((subtotal - discount) * 0.05);
   const total = Math.round((subtotal - discount + shipping + tax) * 100) / 100;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/payments/paypal", { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => setPaypalEnabled(data?.enabled === true))
+      .catch(() => {});
+    if (new URLSearchParams(window.location.search).get("paypal") === "cancelled") {
+      setPaymentError("PayPal checkout was cancelled. Your cart is still available.");
+    }
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (hasHydrated && items.length === 0 && !orderPlaced) {
@@ -138,6 +152,16 @@ export default function CheckoutPage() {
       const data = await res.json();
       if (!res.ok) {
         setPaymentError(data.error || "Failed to place order");
+        return;
+      }
+
+      if (form.paymentMethod === "paypal") {
+        if (typeof data.approvalUrl !== "string") {
+          setPaymentError("PayPal checkout is unavailable. Please try again.");
+          return;
+        }
+        sessionStorage.setItem("paypal-checkout-order", data.order.orderNumber);
+        window.location.assign(data.approvalUrl);
         return;
       }
 
@@ -274,6 +298,9 @@ export default function CheckoutPage() {
               <h2 className="text-xl font-semibold mb-4">Payment Method</h2>
               {[
                 { value: "cod", label: "Cash on Delivery", desc: "Pay when your order arrives" },
+                ...(paypalEnabled
+                  ? [{ value: "paypal", label: "PayPal", desc: "Pay securely in USD" }]
+                  : []),
                 ...(cartCurrency === "INR"
                   ? [
                       {
@@ -330,19 +357,21 @@ export default function CheckoutPage() {
                 <p className="text-sm text-gray-600">
                   {form.paymentMethod === "cod"
                     ? "Cash on Delivery"
-                    : "Pay Online (Razorpay)"}
+                    : form.paymentMethod === "paypal" ? "PayPal" : "Pay Online (Razorpay)"}
                 </p>
               </div>
-              {paymentError && (
-                <div className="p-3 bg-red-50 text-red-600 text-sm rounded-lg">{paymentError}</div>
-              )}
               <div className="flex gap-4">
                 <Button variant="outline" onClick={() => setStep(2)}>Back</Button>
                 <Button onClick={handlePlaceOrder} size="lg" isLoading={loading}>
-                  Place Order - {formatPrice(total, cartCurrency)}
+                  {form.paymentMethod === "paypal"
+                    ? `Continue to PayPal · ${formatPrice(Number(paypalUsdAmount(total, cartCurrency)), "USD")}`
+                    : `Place Order - ${formatPrice(total, cartCurrency)}`}
                 </Button>
               </div>
             </div>
+          )}
+          {paymentError && (
+            <div role="alert" className="mt-4 p-3 bg-red-50 text-red-600 text-sm rounded-lg">{paymentError}</div>
           )}
         </div>
 

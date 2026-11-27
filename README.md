@@ -31,7 +31,7 @@ A full-featured clothing e-commerce platform built with Next.js, React, and Mong
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22.12+
 - MongoDB (local or [MongoDB Atlas](https://www.mongodb.com/atlas))
 
 ### Installation
@@ -69,6 +69,15 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 4. Use test cards from [Razorpay docs](https://razorpay.com/docs/payments/payments/test-card-details/) in test mode
 
 Without Razorpay keys, **Cash on Delivery** still works.
+
+### PayPal Checkout
+
+1. Open **Apps & Credentials** in the [PayPal Developer Dashboard](https://developer.paypal.com/dashboard/) and select your sandbox REST app.
+2. Set `PAYPAL_MODE=sandbox`, `PAYPAL_CLIENT_ID`, and `PAYPAL_CLIENT_SECRET` in `.env`.
+3. In the same PayPal app, register the public HTTPS link from `PAYPAL_WEBHOOK_URL` for `CHECKOUT.ORDER.APPROVED` and `PAYMENT.CAPTURE.COMPLETED`. Copy the webhook ID into `PAYPAL_WEBHOOK_ID` and restart the server. For local testing, use your public HTTPS tunnel URL followed by `/api/payments/paypal/webhook` in `PAYPAL_WEBHOOK_URL` and set `NEXTAUTH_URL` to your local storefront URL so PayPal returns the buyer to the local checkout.
+4. Complete a sandbox purchase and check the order's payment status in admin. PayPal charges USD. The checkout shows the USD amount before redirecting to PayPal.
+
+For production, set `PAYPAL_MODE=live` and use a live REST app's credentials and webhook ID. Register the production HTTPS webhook in that live app.
 
 ### Email Setup (order confirmations)
 

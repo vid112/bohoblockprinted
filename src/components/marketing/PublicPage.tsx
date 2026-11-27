@@ -32,6 +32,7 @@ type PageHeroProps = {
   title: string;
   description: string;
   image: string;
+  imageAlt?: string;
   primaryHref?: string;
   primaryLabel?: string;
   secondaryHref?: string;
@@ -46,6 +47,7 @@ export function PageHero({
   title,
   description,
   image,
+  imageAlt = title,
   primaryHref,
   primaryLabel,
   secondaryHref,
@@ -57,7 +59,7 @@ export function PageHero({
 }: PageHeroProps) {
   return (
     <section className="bg-white">
-      <div className="container-app grid gap-10 py-12 lg:grid-cols-[0.94fr_1.06fr] lg:items-center lg:py-20">
+      <div className={`container-app grid gap-10 py-12 lg:items-center lg:py-20 ${image ? "lg:grid-cols-[0.94fr_1.06fr]" : ""}`}>
         <div className="min-w-0 max-w-2xl">
           <h1 className="break-words text-4xl font-display font-bold leading-[1.05] text-brand-950 [overflow-wrap:anywhere] sm:text-5xl lg:text-6xl">
             {title}
@@ -89,12 +91,12 @@ export function PageHero({
           {children}
         </div>
 
-        <div className="relative min-h-[360px] overflow-hidden rounded-[1.25rem] bg-brand-50 shadow-2xl shadow-brand-950/10 lg:min-h-[520px]">
+        {image && <div className="relative min-h-[360px] overflow-hidden rounded-[1.25rem] bg-brand-50 shadow-2xl shadow-brand-950/10 lg:min-h-[520px]">
           {fallbackImage ? (
             <BlogFeaturedImage
               src={image}
               fallbackSrc={fallbackImage}
-              alt={title}
+              alt={imageAlt}
               priority
               sizes="(max-width: 1024px) 100vw, 52vw"
               className={imageFit === "contain" ? "object-contain" : "object-cover"}
@@ -102,7 +104,7 @@ export function PageHero({
           ) : (
             <Image
               src={image}
-              alt={title}
+              alt={imageAlt}
               fill
               priority
               sizes="(max-width: 1024px) 100vw, 52vw"
@@ -111,7 +113,7 @@ export function PageHero({
             />
           )}
           <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-brand-950/45 to-transparent" />
-        </div>
+        </div>}
       </div>
     </section>
   );

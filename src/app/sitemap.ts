@@ -5,6 +5,10 @@ import { BLOG_POSTS, BRAND, CATEGORY_GROUPS } from "@/lib/brand";
 import { Product } from "@/models/Product";
 import { Category } from "@/models/Category";
 import { BlogPost } from "@/models/BlogPost";
+import { publicBlogFilter } from "@/lib/blog-schedule";
+import { findBlogProducts } from "@/lib/blog-product-data";
+
+export const revalidate = 60;
 
 const BASE_URL = BRAND.url;
 
@@ -45,7 +49,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const [products, categories, databasePosts] = await Promise.all([
       Product.find({ isActive: true, noIndex: { $ne: true }, ...PRODUCT_IMAGE_FILTER }).select("slug images updatedAt").lean(),
       Category.find({ isActive: true, noIndex: { $ne: true } }).select("slug image updatedAt").lean(),
-      BlogPost.find({ isPublished: true }).select("slug featuredImage updatedAt publishedAt").lean(),
+      BlogPost.find(publicBlogFilter()).select("slug featuredImage relatedProductSlug updatedAt publishedAt index canonicalUrl").lean(),
     ]);
 
     const productPages: MetadataRoute.Sitemap = products.map((product) => ({
@@ -64,13 +68,27 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       images: category.image ? [category.image.startsWith("http") ? category.image : `${BASE_URL}${category.image}`] : undefined,
     }));
 
-    const blogPages: MetadataRoute.Sitemap = (databasePosts.length ? databasePosts : BLOG_POSTS).map((post) => ({
-      url: `${BASE_URL}/blog/${post.slug}`,
-      lastModified: "updatedAt" in post ? post.updatedAt : new Date(),
-      changeFrequency: "monthly",
-      priority: 0.6,
-      images: "featuredImage" in post && post.featuredImage ? [post.featuredImage.startsWith("http") ? post.featuredImage : `${BASE_URL}${post.featuredImage}`] : "image" in post ? [`${BASE_URL}${post.image}`] : undefined,
-    }));
+    const reservedBlogSlugs = databasePosts.length ? [] : await BlogPost.distinct("slug", {
+      slug: { $in: BLOG_POSTS.map((post) => post.slug) },
+    });
+    const blogProducts = await findBlogProducts(databasePosts.filter((post) => !post.featuredImage).map((post) => post.relatedProductSlug));
+    const blogPages: MetadataRoute.Sitemap = (databasePosts.length
+      ? databasePosts
+      : BLOG_POSTS.filter((post) => !reservedBlogSlugs.includes(post.slug)))
+      .filter((post) => (!("index" in post) || post.index !== false) &&
+        (!("canonicalUrl" in post) || !post.canonicalUrl || post.canonicalUrl === `${BASE_URL}/blog/${post.slug}`))
+      .map((post) => {
+        const image = "featuredImage" in post
+          ? post.featuredImage || blogProducts.get(post.relatedProductSlug || "")?.images[0]
+          : post.image;
+        return {
+          url: `${BASE_URL}/blog/${post.slug}`,
+          lastModified: "updatedAt" in post ? post.updatedAt : new Date(),
+          changeFrequency: "monthly",
+          priority: 0.6,
+          images: image ? [new URL(image, BASE_URL).href] : undefined,
+        };
+      });
 
     return [...staticPages, ...categoryPages, ...blogPages, ...productPages];
   } catch {

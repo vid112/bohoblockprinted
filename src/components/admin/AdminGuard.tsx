@@ -49,8 +49,8 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen bg-gray-100">
       <AdminSidebar />
-      <div className="flex-1 overflow-auto">
-        <div className="p-6 lg:p-8">{children}</div>
+      <div className="min-w-0 flex-1 overflow-auto">
+        <div className="p-3 sm:p-6 lg:p-8">{children}</div>
       </div>
     </div>
   );
