@@ -4,6 +4,8 @@ import { Order } from "@/models/Order";
 import { requireAdmin } from "@/lib/admin";
 import { generateTrackingNumber } from "@/lib/shipping";
 import { sendOrderShippedSMS } from "@/lib/sms";
+import { isPayPalConfigured, reconcilePayPalPayment } from "@/lib/paypal";
+import { isValidObjectId } from "mongoose";
 import { z } from "zod";
 
 const updateSchema = z.object({
@@ -84,5 +86,37 @@ export async function PATCH(
     }
     console.error("Admin order update error:", error);
     return NextResponse.json({ error: "Failed to update order" }, { status: 500 });
+  }
+}
+
+export async function POST(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireAdmin();
+  if (auth.error) return auth.error;
+
+  const { id } = await params;
+  if (!isValidObjectId(id)) {
+    return NextResponse.json({ error: "Invalid order ID." }, { status: 400 });
+  }
+  if (!isPayPalConfigured()) {
+    return NextResponse.json({ error: "PayPal is unavailable on this server." }, { status: 503 });
+  }
+
+  try {
+    await connectDB();
+    const order = await Order.findOne({ _id: id, paymentMethod: "paypal", paypalOrderId: { $type: "string", $ne: "" } });
+    if (!order) {
+      return NextResponse.json({ error: "No linked PayPal order found." }, { status: 404 });
+    }
+    const paypalStatus = ["pending", "failed"].includes(order.paymentStatus)
+      ? await reconcilePayPalPayment(order)
+      : undefined;
+    const current = await Order.findById(id).select("paymentStatus").lean();
+    return NextResponse.json({ paymentStatus: current?.paymentStatus, paypalStatus });
+  } catch (error) {
+    console.error("PayPal admin reconciliation failed", error);
+    return NextResponse.json({ error: "Could not verify the order with PayPal." }, { status: 502 });
   }
 }

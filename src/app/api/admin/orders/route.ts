@@ -11,11 +11,15 @@ export async function GET(request: NextRequest) {
     await connectDB();
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status");
+    const paymentStatus = searchParams.get("paymentStatus");
     const page = parseInt(searchParams.get("page") || "1");
     const limit = parseInt(searchParams.get("limit") || "20");
 
     const filter: Record<string, unknown> = {};
     if (status) filter.status = status;
+    if (paymentStatus && ["paid", "failed", "pending", "refunded"].includes(paymentStatus)) {
+      filter.paymentStatus = paymentStatus;
+    }
 
     const skip = (page - 1) * limit;
     const [orders, total] = await Promise.all([

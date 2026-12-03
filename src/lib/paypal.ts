@@ -6,6 +6,7 @@ type PayPalAmount = { currency_code: string; value: string };
 type PayPalCapture = { id: string; status: string; amount: PayPalAmount };
 type PayPalOrder = {
   id: string;
+  status?: string;
   links?: { rel: string; href: string }[];
   purchase_units?: { payments?: { captures?: PayPalCapture[] } }[];
 };
@@ -90,7 +91,9 @@ export async function createPayPalOrder(order: IOrder, origin: string) {
 export async function completePayPalPayment(order: IOrder, capture: PayPalCapture) {
   if (capture.status !== "COMPLETED" || !capture.id ||
       capture.amount?.currency_code !== "USD" ||
-      capture.amount.value !== order.paypalAmount) {
+      !/^\d+(?:\.\d{1,2})?$/.test(capture.amount.value) ||
+      !order.paypalAmount ||
+      Number(capture.amount.value).toFixed(2) !== order.paypalAmount) {
     return false;
   }
 
@@ -122,6 +125,27 @@ export async function failPayPalPayment(order: IOrder) {
     { _id: order._id, paypalOrderId: order.paypalOrderId, paymentMethod: "paypal", paymentStatus: "pending" },
     { $set: { paymentStatus: "failed" } }
   );
+}
+
+export async function reconcilePayPalPayment(order: IOrder) {
+  if (!order.paypalOrderId) throw new Error("PayPal order ID is missing");
+  const result = await paypalRequest<PayPalOrder>(
+    `/v2/checkout/orders/${encodeURIComponent(order.paypalOrderId)}`
+  );
+  if (result.id !== order.paypalOrderId) throw new Error("PayPal order ID mismatch");
+
+  const captures = result.purchase_units?.flatMap((unit) => unit.payments?.captures ?? []) ?? [];
+  const completed = captures.find((capture) => capture.status === "COMPLETED");
+  if (completed) {
+    if (!(await completePayPalPayment(order, completed))) {
+      throw new Error("PayPal capture could not be reconciled");
+    }
+  } else if (result.status === "VOIDED" || (captures.length > 0 &&
+      captures.every((capture) => ["DECLINED", "DENIED", "FAILED"].includes(capture.status)))) {
+    await failPayPalPayment(order);
+  }
+
+  return result.status;
 }
 
 export async function capturePayPalOrder(order: IOrder) {
