@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { capturePayPalOrder, completePayPalPayment, isPayPalConfigured, verifyPayPalWebhook, type PayPalWebhookEvent } from "@/lib/paypal";
+import { capturePayPalOrder, completePayPalPayment, failPayPalPayment, isPayPalConfigured, verifyPayPalWebhook, type PayPalWebhookEvent } from "@/lib/paypal";
 import { Order } from "@/models/Order";
 
 export async function POST(request: NextRequest) {
@@ -23,14 +23,24 @@ export async function POST(request: NextRequest) {
     }
     const approved = event.event_type === "CHECKOUT.ORDER.APPROVED";
     const completed = event.event_type === "PAYMENT.CAPTURE.COMPLETED";
-    const paypalOrderId = approved
-      ? event.resource.id
-      : event.resource.supplementary_data?.related_ids?.order_id;
-    if ((approved || completed) && typeof paypalOrderId === "string") {
+    const checkoutFailed = ["CHECKOUT.ORDER.DECLINED", "CHECKOUT.ORDER.VOIDED"].includes(event.event_type);
+    const captureFailed = ["PAYMENT.CAPTURE.DENIED", "PAYMENT.CAPTURE.DECLINED",
+      "CHECKOUT.PAYMENT-APPROVAL.REVERSED"].includes(event.event_type);
+    if (approved || completed || checkoutFailed || captureFailed) {
+      const resource = event.resource;
+      const orderLink = resource.links?.find(({ rel }) => rel === "up")?.href;
+      const paypalOrderId = approved || checkoutFailed
+        ? resource.id
+        : resource.order_id ?? resource.supplementary_data?.related_ids?.order_id ??
+          orderLink?.match(/\/v2\/checkout\/orders\/([a-z0-9]+)$/i)?.[1];
+      if (typeof paypalOrderId !== "string" || !/^[a-z0-9]{1,64}$/i.test(paypalOrderId)) {
+        return NextResponse.json({ error: "PayPal order ID is missing." }, { status: 400 });
+      }
       await connectDB();
       const order = await Order.findOne({ paypalOrderId, paymentMethod: "paypal" });
       if (order && approved) await capturePayPalOrder(order);
-      if (order && completed && !(await completePayPalPayment(order, event.resource))) {
+      if (order && (checkoutFailed || captureFailed)) await failPayPalPayment(order);
+      if (order && completed && !(await completePayPalPayment(order, resource))) {
         return NextResponse.json({ error: "Capture could not be reconciled." }, { status: 409 });
       }
     }

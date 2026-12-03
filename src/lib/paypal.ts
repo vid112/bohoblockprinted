@@ -95,7 +95,7 @@ export async function completePayPalPayment(order: IOrder, capture: PayPalCaptur
   }
 
   const updated = await Order.findOneAndUpdate(
-    { _id: order._id, paypalOrderId: order.paypalOrderId, paymentStatus: "pending" },
+    { _id: order._id, paypalOrderId: order.paypalOrderId, paymentStatus: { $in: ["pending", "failed"] } },
     [{
       $set: {
         paymentStatus: "paid",
@@ -117,6 +117,13 @@ export async function completePayPalPayment(order: IOrder, capture: PayPalCaptur
   return Boolean(await Order.exists({ _id: order._id, paymentId: capture.id, paymentStatus: "paid" }));
 }
 
+export async function failPayPalPayment(order: IOrder) {
+  await Order.updateOne(
+    { _id: order._id, paypalOrderId: order.paypalOrderId, paymentMethod: "paypal", paymentStatus: "pending" },
+    { $set: { paymentStatus: "failed" } }
+  );
+}
+
 export async function capturePayPalOrder(order: IOrder) {
   if (order.paymentStatus === "paid") return true;
   if (order.paymentStatus !== "pending" || order.status === "cancelled" || !order.paypalOrderId) return false;
@@ -126,13 +133,20 @@ export async function capturePayPalOrder(order: IOrder) {
     { method: "POST", headers: { "PayPal-Request-Id": `capture-${order.id}` } }
   );
   const capture = result.purchase_units?.[0]?.payments?.captures?.[0];
-  return result.id === order.paypalOrderId && !!capture && completePayPalPayment(order, capture);
+  if (result.id !== order.paypalOrderId || !capture) return false;
+  if (["DECLINED", "DENIED", "FAILED"].includes(capture.status)) {
+    await failPayPalPayment(order);
+    return false;
+  }
+  return completePayPalPayment(order, capture);
 }
 
 export type PayPalWebhookEvent = {
   event_type?: string;
   resource?: PayPalCapture & {
+    order_id?: string;
     supplementary_data?: { related_ids?: { order_id?: string } };
+    links?: { rel: string; href: string }[];
   };
 };
 

@@ -11,7 +11,7 @@ import { sendOrderConfirmedSMS } from "@/lib/sms";
 import { z } from "zod";
 import { inrToUsd, paypalUsdAmount, usdToInr } from "@/lib/public-pricing";
 import { getChoicePrice, getProductPurchaseOptions } from "@/lib/product-purchase-options";
-import { createPayPalOrder, isPayPalConfigured } from "@/lib/paypal";
+import { createPayPalOrder, failPayPalPayment, isPayPalConfigured } from "@/lib/paypal";
 import type { Product as CatalogProduct } from "@/types";
 import { isValidObjectId } from "mongoose";
 
@@ -195,7 +195,10 @@ export async function POST(request: NextRequest) {
     });
 
     const approvalUrl = payingWithPayPal
-      ? await createPayPalOrder(order, process.env.NEXTAUTH_URL || request.nextUrl.origin)
+      ? await createPayPalOrder(order, process.env.NEXTAUTH_URL || request.nextUrl.origin).catch(async (error) => {
+          await failPayPalPayment(order);
+          throw error;
+        })
       : undefined;
 
     if (paypalCouponFilter) {
