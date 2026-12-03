@@ -169,6 +169,7 @@ export type PayPalWebhookEvent = {
   event_type?: string;
   resource?: PayPalCapture & {
     order_id?: string;
+    purchase_units?: PayPalOrder["purchase_units"];
     supplementary_data?: { related_ids?: { order_id?: string } };
     links?: { rel: string; href: string }[];
   };
